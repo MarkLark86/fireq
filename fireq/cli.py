@@ -193,6 +193,7 @@ def endpoint(tpl, scope=None, *, tpldir=None, expand=None, header=True):
         db_name = name
         db_local = db_host == 'localhost'
         test_data = val('test_data', develop) and 1 or ''
+        superdesk_stack = val('superdesk_stack') and 1 or ''
         pkg_upgrade = val('pkg_upgrade', False) and 1 or ''
         ssh = 'ssh %s' % ssh_opts
 
@@ -476,6 +477,24 @@ def run_jobs_with_lock(scope, ref, *a, **kw):
             stop_jobs()
 
 
+def uses_superdesk_stack(ref):
+    """Whether a Liveblog ref builds on the same containers as Superdesk.
+
+    A branch opts in with `"superdesk_stack": true` in its `.fireq.json`. Without
+    it, or when the file cannot be read, Liveblog keeps its own base and data
+    containers, which is what branches on Python 3.8 need.
+    """
+    if ref.scope.name != 'lb':
+        return False
+    url = 'repos/%s/contents/.fireq.json?ref=%s' % (ref.scope.repo, ref.sha)
+    try:
+        content = base64.b64decode(gh.call(url)['content']).decode()
+        return json.loads(content).get('superdesk_stack') is True
+    except Exception as e:
+        log.error('no .fireq.json for %s: %s', ref, e)
+        return False
+
+
 def run_jobs(ref, targets=None, all=False):
     def ctx(_ref, _logs):
         started = time.time()
@@ -484,15 +503,15 @@ def run_jobs(ref, targets=None, all=False):
         repo_ref = _ref.val
         repo_name = _ref.scope.repo
         repo_sha = _ref.sha
-        # liveblog does not work with python 3.8 yet,
-        # so using different base for it
-        lxc_base = "base-sd--18-04" if _ref.scope.name == "lb" else conf['lxc_base']
+        superdesk_stack = uses_superdesk_stack(_ref)
+        _own_stack = _ref.scope.name == "lb" and not superdesk_stack
+        lxc_base = "base-sd--18-04" if _own_stack else conf['lxc_base']
         lxc_build = '%s--build' % uid
         host = '%s.%s' % (uid, conf['domain'])
         host_ssl = True
         host_logs = _logs.www
         logs_url = '%swww/%s' % (conf['log_url'], uid)
-        db_host = "data-lb" if _ref.scope.name == "lb" else conf['lxc_data']
+        db_host = "data-lb" if _own_stack else conf['lxc_data']
         db_name = uid
         test_data = 1
         restart_url = (
@@ -503,7 +522,7 @@ def run_jobs(ref, targets=None, all=False):
                 ref=_ref
             )
         )
-        del _ref, _logs
+        del _ref, _logs, _own_stack
         return locals()
 
     logs = Logs(ref.uid)

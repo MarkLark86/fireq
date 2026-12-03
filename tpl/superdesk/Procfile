@@ -1,5 +1,10 @@
 logs: journalctl -u "{{name}}*" -f >> {{logs}}/main.log
+{{^superdesk_stack}}
 rest: gunicorn -b 0.0.0.0:5000 wsgi $gunicorn_opts
+{{/superdesk_stack}}
+{{#superdesk_stack}}
+rest: hypercorn -b 0.0.0.0:5000 -w 1 --access-logfile - wsgi:application
+{{/superdesk_stack}}
 wamp: python3 -u ws.py
 work: celery -A worker worker -c 1
 beat: celery -A worker beat

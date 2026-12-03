@@ -7,6 +7,7 @@ git config --global url.'https://'.insteadOf git:// ;
 # npm >= 7 lockfiles resolve github dependencies to ssh urls
 git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/
 
+{{^superdesk_stack}}
 # The server's Python comes from the repo's .fireq.json ("python": "python3.8"),
 # so branches on different versions build from the same base container. Ubuntu
 # ships python3.8 on 18.04 only; newer releases get it from the deadsnakes PPA.
@@ -57,3 +58,19 @@ if [ "$client_lockfile" = 3 ]; then
 fi
 unset client_lockfile
 
+{{/superdesk_stack}}
+{{#superdesk_stack}}
+# The base container has the Python and Node this branch needs. The themes are
+# not built: their built files are in the repo.
+cd {{repo_server}}
+[ -f dev-requirements.txt ] && req=dev-requirements.txt || req=requirements.txt
+time pip install -U -r $req
+
+(
+    cd {{repo_client}}
+    {{>build-node-version.sh}}
+    # install scripts are skipped, as in the Liveblog GitHub workflow
+    time npm ci --unsafe-perm --ignore-scripts
+    time npm run build
+)
+{{/superdesk_stack}}
