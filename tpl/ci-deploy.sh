@@ -28,6 +28,14 @@ fi
 cd ../../
 ./fire r -s {{scope}} init/$cfg | {{ssh}} $lxc
 unset cfg path
+{{#superdesk_stack}}
+# The init config points Liveblog at its own data container and Elasticsearch
+# port. An empty ELASTIC_PORT gives the default one.
+cat <<EOF | {{ssh}} $lxc "cat >> {{config}}"
+DB_HOST=$db_host
+ELASTIC_PORT=
+EOF
+{{/superdesk_stack}}
 
 [ -z "${db_clean:-}" ] || (
 ./fire lxc-db -cb - $lxc
